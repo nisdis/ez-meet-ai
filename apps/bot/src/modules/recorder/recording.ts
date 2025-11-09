@@ -25,126 +25,16 @@ import {
 import { pipeline } from "stream"; // Import 'stream'
 import { promisify } from "util"; // Import promisify from 'util'
 
-import type { CraigBot, CraigBotConfig } from "../../bot";
-import { onRecordingEnd, onRecordingStart } from "../../influx";
-import { prisma } from "../../prisma";
-import { getSelfMember, ParsedRewards, wait } from "../../util";
-import type SlashModule from "../slash";
-import type RecorderModule from ".";
-import { UserExtraType, WebappOpCloseReason } from "./protocol";
-import { WebappClient } from "./webapp";
-import RecordingWriter from "./writer";
-
-const pipelineAsync = promisify(pipeline); // Convert pipeline to promise-based
-const execThis = promisify(exec);
-const maxChars = 90;
-// Your additional code logic here...
-
-export async function getStream(recordID: string) {
-  const result = await execThis(
-    `cp -a /app/rec/${recordID}* /app/bucket/ && chmod 777 /app/bucket/*${recordID}*`
-  );
-  // this.logger.info(result.stderr, result.stdout);
-  if (result.stderr) {
-    return;
-  }
-  const filePath: PathLike = `/app/bucket/somefile${recordID}.ogg`;
-  const url = `http://pandora-cooking-server:3004/${recordID}`;
-
-  await pipelineAsync(got.stream(url), createWriteStream(filePath)).catch(
-    (err) => {
-      unlink(filePath).catch((err) => {
-        if (err.code !== "ENOENT") {
-          // trying to delete output file upon error
-          console.log("error trying to delete output file", err);
-        }
-      });
-      throw err;
-    }
-  );
-  const { stdout, stderr } = await execThis(
-    `chmod 777 /app/bucket/*${recordID}*`
-  );
-  console.log(stderr, stdout);
-  return getTranscript(recordID);
-}
-
-async function getTranscript(recordID: string) {
-  try {
-    const userResult: string = await got(
-      "http://meetpod:3000/api/recording/stt/" + recordID,
-      {
-        headers: {
-          "Content-Type": "application/json",
-        },
-      }
-    ).json();
-    // console.log(userResult);
-    if (userResult) {
-      return getAISummary(recordID);
-    }
-  } catch (error) {
-    console.log(error);
-  }
-}
-function lineBreak(mdData: string) {
-  // Split the content into lines
-  const lines = mdData.split("\n");
-  const adjustedLines = lines.map((line: string) => {
-    const words = line.split(" "); // Split the line into words
-    const resultLine = [];
-    let currentLine = "";
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    words.forEach((word: string) => {
-      // Check if adding the word exceeds the maxChars limit
-      if (currentLine.length + word.length + 1 <= maxChars) {
-        // If it's not the first word, add a space
-        if (currentLine) {
-          currentLine += " ";
-        }
-        currentLine += word; // Add the word to the current line
-      } else {
-        // Current line reached the maxChars limit, push it to resultLine
-        resultLine.push(currentLine);
-        currentLine = word; // Start a new line with the current word
-      }
-    });
-
-    // Push any remaining text in currentLine to resultLine
-    if (currentLine) {
-      resultLine.push(currentLine);
-    }
-
-    return resultLine.join("\n"); // Join the lines with newline characters
-  });
-
-  // Join adjusted lines back into a single string
-  const result = adjustedLines.join("\n");
-
-  return result;
-}
-async function getAISummary(recordID: string | number) {
-  try {
-    const userResult = await got(
-      `http://meetpod:3000/api/recording/ai/${recordID}/summary`
-    ).text();
-    // console.log(userResult);
-    if (userResult && recordID) {
-      // summary = userResult.replace(/(?:\r\n|\r|\n)/g, '\n\n').replace('  ', '');
-      const summary = userResult.replace(/(```|md)/g, "").replace("  ", "");
-      return lineBreak(summary);
-    }
-  } catch (error) {
-    console.log(error);
-  }
-}
-
-function stringToArrayBuffer(str: string) {
-  const encoder = new TextEncoder(); // Create a TextEncoder instance
-  const uint8Array = encoder.encode(str); // Encode the string
-  return Buffer.from(uint8Array.buffer); // Return the underlying ArrayBuffer
-}
+import type { CraigBot, CraigBotConfig } from '../../bot';
+import { onRecordingEnd, onRecordingStart } from '../../influx';
+import { prisma } from '../../prisma';
+import { getSelfMember, ParsedRewards, wait } from '../../util';
+import type SlashModule from '../slash';
+import type RecorderModule from '.';
+import { UserExtraType, WebappOpCloseReason } from './protocol';
+import { WebappClient } from './webapp';
+import RecordingWriter from './writer';
+import type { DAVESession } from '@snazzah/davey';
 
 dayjs.extend(duration);
 
@@ -443,7 +333,7 @@ export default class Recording {
         autorecorded: this.autorecorded,
         expiresAt: new Date(
           this.startedAt.valueOf() +
-            rewards.downloadExpiryHours * 60 * 60 * 1000
+          rewards.downloadExpiryHours * 60 * 60 * 1000
         ),
         createdAt: this.startedAt,
       },
@@ -461,10 +351,8 @@ export default class Recording {
       clearInterval(this.usageInterval);
       this.active = false;
       this.recorder.logger.info(
-        `Stopping recording ${this.id} by ${this.user.username}#${
-          this.user.discriminator
-        } (${this.user.id})${internal ? " internally" : ""}${
-          userID ? ` by ${userID}` : ""
+        `Stopping recording ${this.id} by ${this.user.username}#${this.user.discriminator
+        } (${this.user.id})${internal ? " internally" : ""}${userID ? ` by ${userID}` : ""
         }`
       );
       if (!internal) {
@@ -505,7 +393,7 @@ export default class Recording {
               autorecorded: this.autorecorded,
               expiresAt: new Date(
                 this.startedAt.valueOf() +
-                  this.rewards.rewards.downloadExpiryHours * 60 * 60 * 1000
+                this.rewards.rewards.downloadExpiryHours * 60 * 60 * 1000
               ),
               createdAt: this.startedAt,
               endedAt: new Date(),
@@ -529,7 +417,7 @@ export default class Recording {
           this.autorecorded,
           !!this.webapp,
           false
-        ).catch(() => {});
+        ).catch(() => { });
       }
       // Reset nickname
       if (this.recorder.client.config.craig.removeNickname) {
@@ -662,17 +550,15 @@ export default class Recording {
     const connection = await this.channel.join({ opusOnly: true });
     // If we've already connected, Eris will use the same connection, so we don't need to re-add listeners
     if (!alreadyConnected) {
-      connection.on("ready", this.onConnectionReady.bind(this));
-      connection.on("connect", this.onConnectionConnect.bind(this));
-      connection.on("disconnect", this.onConnectionDisconnect.bind(this));
-      connection.on("pong", this.onConnectionPong.bind(this));
-      connection.on("resumed", this.onConnectionResumed.bind(this));
-      connection.on("unknown", this.onConnectionUnknown.bind(this));
-      connection.on("transitioned", (transitionId: number) => {
-        this.writeToLog(
-          `DAVE session transitioned to ${transitionId} (v${this.connection?.daveProtocolVersion})`,
-          "connection"
-        );
+      connection.on('ready', this.onConnectionReady.bind(this));
+      connection.on('connect', this.onConnectionConnect.bind(this));
+      connection.on('disconnect', this.onConnectionDisconnect.bind(this));
+      connection.on('pong', this.onConnectionPong.bind(this));
+      connection.on('resumed', this.onConnectionResumed.bind(this));
+      connection.on('unknown', this.onConnectionUnknown.bind(this));
+      connection.on('transitioned', (transitionId: number) => {
+        const session: DAVESession = this.connection?.daveSession as any;
+        this.writeToLog(`DAVE session transitioned to ${transitionId} (v${this.connection?.daveProtocolVersion}, users: ${session?.getUserIds().join(', ')})`, 'connection');
       });
       connection.on("error", (err: any) => {
         this.writeToLog(`Error: ${err}`, "connection");
@@ -751,7 +637,7 @@ export default class Recording {
     try {
       await access(filePath);
       this.connection!.play(filePath, { format: "ogg" });
-    } catch (e) {}
+    } catch (e) { }
   }
 
   // Event handlers //
@@ -787,8 +673,7 @@ export default class Recording {
   async onConnectionConnect() {
     if (!this.active) return;
     this.writeToLog(
-      `Connected to channel ${this.connection!.channelID} at ${
-        this.connection!.endpoint
+      `Connected to channel ${this.connection!.channelID} at ${this.connection!.endpoint
       } (state=${this.connection?.ws?.readyState})`,
       "connection"
     );
@@ -1002,14 +887,11 @@ export default class Recording {
                       type: ComponentType.TEXT_DISPLAY,
                       content: [
                         `# 🔊 ${title}`,
-                        `**Region:** \`${regionId}\` ${
-                          !existingRegion ? "**🆕**" : ""
+                        `**Region:** \`${regionId}\` ${!existingRegion ? "**🆕**" : ""
                         }`,
-                        `**Voice Version:** ${voiceVersion} ${
-                          !voiceVersionSeen ? "**🆕**" : ""
+                        `**Voice Version:** ${voiceVersion} ${!voiceVersionSeen ? "**🆕**" : ""
                         }`,
-                        `**RTC Worker Version:** ${rtcWorkerVersion} ${
-                          !rtcWorkerVersionSeen ? "**🆕**" : ""
+                        `**RTC Worker Version:** ${rtcWorkerVersion} ${!rtcWorkerVersionSeen ? "**🆕**" : ""
                         }`,
                       ].join("\n"),
                     },
@@ -1384,14 +1266,13 @@ export default class Recording {
                   : "",
                 voiceRegion
                   ? `**Voice Region:** ${voiceRegion.replace(
-                      /\.discord\.media$/,
-                      ""
-                    )}`
+                    /\.discord\.media$/,
+                    ""
+                  )}`
                   : "",
                 this.latency
-                  ? `**Voice Server Latency:** ${this.latency}ms${
-                      this.latency > MAX_LATENCY_WARNING ? " ⚠️" : ""
-                    }`
+                  ? `**Voice Server Latency:** ${this.latency}ms${this.latency > MAX_LATENCY_WARNING ? " ⚠️" : ""
+                  }`
                   : "",
               ]
                 .filter((v) => !!v)
@@ -1399,18 +1280,18 @@ export default class Recording {
             },
             ...(this.logs.length
               ? [
-                  {
-                    type: ComponentType.SEPARATOR,
-                    divider: true,
-                    spacing: SeparatorSpacingSize.SMALL,
-                  },
-                  {
-                    type: ComponentType.TEXT_DISPLAY,
-                    content: `### Activity\n${this.logs
-                      .slice(0, 10)
-                      .join("\n")}`,
-                  },
-                ]
+                {
+                  type: ComponentType.SEPARATOR,
+                  divider: true,
+                  spacing: SeparatorSpacingSize.SMALL,
+                },
+                {
+                  type: ComponentType.TEXT_DISPLAY,
+                  content: `### Activity\n${this.logs
+                    .slice(0, 10)
+                    .join("\n")}`,
+                },
+              ]
               : []),
             {
               type: ComponentType.SEPARATOR,
@@ -1441,18 +1322,18 @@ export default class Recording {
                   emoji: this.emojis.getPartial("addnote"),
                 },
                 ...(this.connection?.daveProtocolVersion &&
-                this.connection.daveProtocolVersion > 0
+                  this.connection.daveProtocolVersion > 0
                   ? [
-                      {
-                        type: ComponentType.BUTTON,
-                        style: ButtonStyle.SECONDARY,
-                        custom_id: `rec:${this.id}:e2ee`,
-                        disabled:
-                          this.state !== RecordingState.RECORDING &&
-                          this.state !== RecordingState.RECONNECTING,
-                        emoji: this.emojis.getPartial("e2ee"),
-                      },
-                    ]
+                    {
+                      type: ComponentType.BUTTON,
+                      style: ButtonStyle.SECONDARY,
+                      custom_id: `rec:${this.id}:e2ee`,
+                      disabled:
+                        this.state !== RecordingState.RECORDING &&
+                        this.state !== RecordingState.RECONNECTING,
+                      emoji: this.emojis.getPartial("e2ee"),
+                    },
+                  ]
                   : []),
               ],
             },
@@ -1460,12 +1341,12 @@ export default class Recording {
         },
         ...(![RecordingState.ENDED, RecordingState.ERROR].includes(this.state)
           ? [
-              {
-                type: ComponentType.TEXT_DISPLAY,
-                content:
-                  "-# Is this panel stuck? Try running `/join` again for a new recording panel.",
-              },
-            ]
+            {
+              type: ComponentType.TEXT_DISPLAY,
+              content:
+                "-# Is this panel stuck? Try running `/join` again for a new recording panel.",
+            },
+          ]
           : []),
       ],
     } as EditMessageOptions as any;
