@@ -1124,14 +1124,12 @@ export default class Recording {
                 {
                   type: ComponentType.SEPARATOR,
                   divider: true,
-                  spacing: SeparatorSpacingSize.SMALL,
+                  spacing: SeparatorSpacingSize.SMALL
                 },
                 {
                   type: ComponentType.TEXT_DISPLAY,
-                  content: `### Activity\n${this.logs
-                    .slice(0, 10)
-                    .join("\n")}`,
-                },
+                  content: `### Activity\n${this.logs.slice(-10).join('\n')}`
+                }
               ]
               : []),
             {
