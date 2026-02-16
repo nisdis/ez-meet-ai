@@ -112,8 +112,7 @@ export default class RecorderModule<T extends DexareClient<CraigBotConfig>> exte
         now - recording.createdAt.valueOf() > RECORDING_TTL
       ) {
         this.logger.warn(
-          `Recording ${recording.id} seems to be a dead recording, removing from map... (${guildID}:${recording.state}, by ${
-            recording.user.id
+          `Recording ${recording.id} seems to be a dead recording, removing from map... (${guildID}:${recording.state}, by ${recording.user.id
           }, created ${recording.createdAt.toISOString()})`
         );
         this.recordings.delete(guildID);
@@ -184,7 +183,7 @@ export default class RecorderModule<T extends DexareClient<CraigBotConfig>> exte
 
     // Delete errored recordings
     for (const recording of badRecordings) {
-      await prisma.recording.delete({ where: { id: recording.id } }).catch(() => {});
+      await prisma.recording.delete({ where: { id: recording.id } }).catch(() => { });
       await onRecordingEnd(
         recording.userId,
         recording.guildId,
@@ -193,7 +192,7 @@ export default class RecorderModule<T extends DexareClient<CraigBotConfig>> exte
         recording.autorecorded,
         false,
         true
-      ).catch(() => {});
+      ).catch(() => { });
     }
   }
 
@@ -225,7 +224,7 @@ export default class RecorderModule<T extends DexareClient<CraigBotConfig>> exte
       this.logger.warn(`Left guild ${guild.id} during a recording... (${recording.id})`);
       recording.state = RecordingState.ERROR;
       recording.stateDescription = '⚠️ This guild went unavailable during recording! To prevent further errors, this recording has ended.';
-      await recording.stop(true).catch(() => {});
+      await recording.stop(true).catch(() => { });
       await recording.updateMessage();
     }
   }
@@ -237,7 +236,7 @@ export default class RecorderModule<T extends DexareClient<CraigBotConfig>> exte
       this.logger.warn(`Guild ${guild.id} went unavailable during a recording... (${recording.id})`);
       recording.state = RecordingState.ERROR;
       recording.stateDescription = '⚠️ This guild went unavailable during recording! To prevent further errors, this recording has ended.';
-      await recording.stop(true).catch(() => {});
+      await recording.stop(true).catch(() => { });
       await recording.updateMessage();
     }
   }

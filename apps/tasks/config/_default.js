@@ -46,7 +46,7 @@ module.exports = {
     skipIds: []
   },
 
-  timezone: 'America/New_York',
+  timezone: 'Asia/Kolkata',
   loggerLevel: 'debug',
   tasks: {
     ignore: []
