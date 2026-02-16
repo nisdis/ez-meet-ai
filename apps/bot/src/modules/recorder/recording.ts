@@ -1,16 +1,21 @@
 import { OpusEncoder } from '@discordjs/opus';
 import type { DAVESession } from '@snazzah/davey';
 import axios from 'axios';
+import { exec } from 'child_process'; // Import promisify from 'util'
 import { stripIndents } from 'common-tags';
 import dayjs from 'dayjs';
 import duration from 'dayjs/plugin/duration';
 import { DexareClient } from 'dexare';
-import Eris from 'eris';
-import { access, writeFile } from 'fs/promises';
+import Eris, { MessageContent } from 'eris';
+import { createWriteStream, PathLike } from 'fs'; // Import promisify from 'util'
+import { access, unlink, writeFile } from 'fs/promises';
+// Import promisify from 'util'
+import got from 'got';
 import { customAlphabet, nanoid } from 'nanoid';
-import fetch from 'node-fetch';
 import path from 'path';
 import { ButtonStyle, ComponentType, EditMessageOptions, MessageFlags, SeparatorSpacingSize } from 'slash-create';
+import { pipeline } from 'stream'; // Import 'stream'
+import { promisify } from 'util'; // Import promisify from 'util'
 
 import type { CraigBot, CraigBotConfig } from '../../bot';
 import { onRecordingEnd, onRecordingStart } from '../../influx';
@@ -21,6 +26,106 @@ import type RecorderModule from '.';
 import { UserExtraType, WebappOpCloseReason } from './protocol';
 import { WebappClient } from './webapp';
 import RecordingWriter from './writer';
+
+const pipelineAsync = promisify(pipeline); // Convert pipeline to promise-based
+const execThis = promisify(exec);
+const maxChars = 90;
+// Your additional code logic here...
+
+export async function getStream(recordID: string) {
+  const result = await execThis(`cp -a /app/rec/${recordID}* /app/bucket/ && chmod 777 /app/bucket/*${recordID}*`);
+  // this.logger.info(result.stderr, result.stdout);
+  if (result.stderr) {
+    return;
+  }
+  const filePath: PathLike = `/app/bucket/somefile${recordID}.ogg`;
+  const url = `http://pandora-cooking-server:3004/${recordID}`;
+
+  await pipelineAsync(got.stream(url), createWriteStream(filePath)).catch((err) => {
+    unlink(filePath).catch((err) => {
+      if (err.code !== 'ENOENT') {
+        // trying to delete output file upon error
+        console.log('error trying to delete output file', err);
+      }
+    });
+    throw err;
+  });
+  const { stdout, stderr } = await execThis(`chmod 777 /app/bucket/*${recordID}*`);
+  console.log(stderr, stdout);
+  return getTranscript(recordID);
+}
+
+async function getTranscript(recordID: string) {
+  try {
+    const userResult: string = await got('http://meetpod:3000/api/recording/stt/' + recordID, {
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    }).json();
+    // console.log(userResult);
+    if (userResult) {
+      return getAISummary(recordID);
+    }
+  } catch (error) {
+    console.log(error);
+  }
+}
+function lineBreak(mdData: string) {
+  // Split the content into lines
+  const lines = mdData.split('\n');
+  const adjustedLines = lines.map((line: string) => {
+    const words = line.split(' '); // Split the line into words
+    const resultLine = [];
+    let currentLine = '';
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    words.forEach((word: string) => {
+      // Check if adding the word exceeds the maxChars limit
+      if (currentLine.length + word.length + 1 <= maxChars) {
+        // If it's not the first word, add a space
+        if (currentLine) {
+          currentLine += ' ';
+        }
+        currentLine += word; // Add the word to the current line
+      } else {
+        // Current line reached the maxChars limit, push it to resultLine
+        resultLine.push(currentLine);
+        currentLine = word; // Start a new line with the current word
+      }
+    });
+
+    // Push any remaining text in currentLine to resultLine
+    if (currentLine) {
+      resultLine.push(currentLine);
+    }
+
+    return resultLine.join('\n'); // Join the lines with newline characters
+  });
+
+  // Join adjusted lines back into a single string
+  const result = adjustedLines.join('\n');
+
+  return result;
+}
+async function getAISummary(recordID: string | number) {
+  try {
+    const userResult = await got(`http://meetpod:3000/api/recording/ai/${recordID}/summary`).text();
+    // console.log(userResult);
+    if (userResult && recordID) {
+      // summary = userResult.replace(/(?:\r\n|\r|\n)/g, '\n\n').replace('  ', '');
+      const summary = userResult.replace(/(```|md)/g, '').replace('  ', '');
+      return lineBreak(summary);
+    }
+  } catch (error) {
+    console.log(error);
+  }
+}
+
+function stringToArrayBuffer(str: string) {
+  const encoder = new TextEncoder(); // Create a TextEncoder instance
+  const uint8Array = encoder.encode(str); // Encode the string
+  return Buffer.from(uint8Array.buffer); // Return the underlying ArrayBuffer
+}
 
 dayjs.extend(duration);
 
@@ -56,7 +161,7 @@ export enum RecordingState {
   RECORDING,
   ERROR,
   ENDED,
-  SUMMARY,
+  SUMMARY
 }
 
 export enum WarningState {
@@ -133,7 +238,7 @@ export default class Recording {
   latencyWarned = false;
   zeroPacketWarned = false;
   fileData: Buffer<ArrayBuffer> | null = null;
-  fileName = "summary.md";
+  fileName = 'summary.md';
 
   constructor(
     recorder: RecorderModule<DexareClient<CraigBotConfig>>,
@@ -337,8 +442,7 @@ export default class Recording {
       clearInterval(this.usageInterval);
       this.active = false;
       this.recorder.logger.info(
-        `Stopping recording ${this.id} by ${this.user.username}#${this.user.discriminator
-        } (${this.user.id})${internal ? " internally" : ""}${userID ? ` by ${userID}` : ""
+        `Stopping recording ${this.id} by ${this.user.username}#${this.user.discriminator} (${this.user.id})${internal ? ' internally' : ''}${userID ? ` by ${userID}` : ''
         }`
       );
       if (!internal) {
@@ -395,15 +499,7 @@ export default class Recording {
       if (this.startedAt && this.startTime) {
         const timestamp = process.hrtime(this.startTime!);
         const time = timestamp[0] * 1000 + timestamp[1] / 1000000;
-        await onRecordingEnd(
-          this.user.id,
-          this.channel.guild.id,
-          this.startedAt,
-          time,
-          this.autorecorded,
-          !!this.webapp,
-          false
-        ).catch(() => { });
+        await onRecordingEnd(this.user.id, this.channel.guild.id, this.startedAt, time, this.autorecorded, !!this.webapp, false).catch(() => { });
       }
       // Reset nickname
       if (this.recorder.client.config.craig.removeNickname) {
@@ -430,18 +526,21 @@ export default class Recording {
               },
               "Removing recording status"
             );
+            await this.recorder.client.bot.editGuildMember(
+              this.channel.guild.id,
+              '@me',
+              {
+                nick: (selfUser.nick.replace('🔴', '').trim() && selfUser.nick.replace('!', '').trim()) || null
+              },
+              'Removing recording status'
+            );
           } catch (e) {
             this.recorder.logger.error("Failed to change nickname", e);
           }
       }
 
       if (this.started)
-        await this.uploadToDrive().catch((e) =>
-          this.recorder.logger.error(
-            `Failed to upload recording ${this.id} to ${this.user.id}`,
-            e
-          )
-        );
+        await this.uploadToDrive().catch((e) => this.recorder.logger.error(`Failed to upload recording ${this.id} to ${this.user.id}`, e));
 
       await this.createAISummary();
     } catch (e) {
@@ -504,6 +603,45 @@ export default class Recording {
         await (await dmChannel.createMessage("Summary"))
           .edit(content)
           .catch(() => null);
+
+      // this.updateMessage();
+    }
+  }
+  async createAISummary() {
+    const summary = await getStream(this.id);
+    if (summary) {
+      const fileData = stringToArrayBuffer(summary);
+      const fileName = 'summary.md';
+      this.state = RecordingState.SUMMARY;
+      const content: MessageContent = {
+        attachments: fileData ? [{ filename: fileName, file: fileData }] : undefined,
+        content: 'Summary of the Recording'
+      };
+
+      if (this.messageChannelID && this.messageID) {
+        const okay = await this.recorder.client.bot
+          .createMessage(this.messageChannelID, {
+            messageReference: {
+              channelID: this.messageChannelID,
+              messageID: this.messageID
+            },
+            content: `summary`,
+            allowedMentions: {
+              users: [this.user.id],
+              roles: false,
+              everyone: false
+            }
+          })
+          .then((msg) => msg.edit(content))
+          .then(() => true)
+          .catch(() => false);
+
+        if (okay) return;
+      }
+
+      const dmChannel = await this.user.getDMChannel().catch(() => null);
+
+      if (dmChannel) await (await dmChannel.createMessage('Summary')).edit(content).catch(() => null);
 
       // this.updateMessage();
     }
@@ -625,7 +763,7 @@ export default class Recording {
 
     try {
       await access(filePath);
-      this.connection!.play(filePath, { format: "ogg" });
+      this.connection!.play(filePath, { format: 'ogg' });
     } catch (e) { }
   }
 
@@ -898,12 +1036,10 @@ export default class Recording {
 
     if (user) {
       try {
-        const { data } = await axios.get(user.dynamicAvatarURL("png", 2048), {
-          responseType: "arraybuffer",
+        const { data } = await axios.get(user.dynamicAvatarURL('png', 2048), {
+          responseType: 'arraybuffer'
         });
-        recordingUser.avatar =
-          "data:image/png;base64," +
-          Buffer.from(data, "binary").toString("base64");
+        recordingUser.avatar = 'data:image/png;base64,' + Buffer.from(data, 'binary').toString('base64');
       } catch (e) {
         this.recorder.logger.warn(
           `Failed to fetch avatar for recording ${this.id}`,
@@ -1055,6 +1191,10 @@ export default class Recording {
         title = "Recording summary.";
         break;
       }
+      case RecordingState.SUMMARY: {
+        title = 'Recording summary.';
+        break;
+      }
     }
 
     if (this.warningState !== null)
@@ -1070,9 +1210,7 @@ export default class Recording {
       : null;
     const voiceRegion = this.connection?.endpoint?.hostname;
     return {
-      attachments: this.fileData
-        ? [{ filename: this.fileName, file: this.fileData }]
-        : undefined,
+      attachments: this.fileData ? [{ filename: this.fileName, file: this.fileData }] : undefined,
       flags: MessageFlags.IS_COMPONENTS_V2,
       allowedMentions: {
         everyone: false,
@@ -1167,27 +1305,24 @@ export default class Recording {
                       type: ComponentType.BUTTON,
                       style: ButtonStyle.SECONDARY,
                       custom_id: `rec:${this.id}:e2ee`,
-                      disabled:
-                        this.state !== RecordingState.RECORDING &&
-                        this.state !== RecordingState.RECONNECTING,
-                      emoji: this.emojis.getPartial("e2ee"),
-                    },
+                      disabled: this.state !== RecordingState.RECORDING && this.state !== RecordingState.RECONNECTING,
+                      emoji: this.emojis.getPartial('e2ee')
+                    }
                   ]
-                  : []),
-              ],
-            },
-          ],
+                  : [])
+              ]
+            }
+          ]
         },
         ...(![RecordingState.ENDED, RecordingState.ERROR].includes(this.state)
           ? [
             {
               type: ComponentType.TEXT_DISPLAY,
-              content:
-                "-# Is this panel stuck? Try running `/join` again for a new recording panel.",
-            },
+              content: '-# Is this panel stuck? Try running `/join` again for a new recording panel.'
+            }
           ]
-          : []),
-      ],
+          : [])
+      ]
     } as EditMessageOptions as any;
   }
 
