@@ -23,7 +23,7 @@ services:
     restart: always
   craig:
     # build: .
-    image: craig-local:v2.1
+    image: craig-local:v2.2
     restart: on-failure:5
     ports:
       - "3005:3000"
