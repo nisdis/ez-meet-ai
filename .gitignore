@@ -39,6 +39,7 @@ apps/download/downloads/
 *.db
 *.db-shm
 *.db-wal
+db_data
 
 # Logs
 *.log
@@ -56,4 +57,8 @@ apps/*/config/*.js
 !apps/*/config/_default.js
 .patreon-credentials.json
 install.config
+
+
+## AI Stuff
+graphify-out/*
 

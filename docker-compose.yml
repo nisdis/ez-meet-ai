@@ -1,29 +1,32 @@
 services:
   db:
-    image: postgres
+    image: postgres:14.19-alpine3.21
     restart: always
     environment:
       POSTGRES_PASSWORD: craig
       POSTGRES_DB: craig
       POSTGRES_USER: craig
-    ports:
-      - "5432:5432"
+      POSTGRESQL_PASSWORD: craig
+      DATABASE_NAME: craig
+      POSTGRESQL_USER: craig
+      PGDATA: /var/lib/postgresql/data
+
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U craig"]
       interval: 5s
       timeout: 5s
       retries: 5
     volumes:
-      - 'db_data:/var/lib/postgresql/data'
+      - "./db_data:/var/lib/postgresql/data"
   redis:
     image: redis
     restart: always
-    ports:
-      - "6379:6379"
   craig:
-    build: .
+    # build: .
+    image: craig-local:latest
+    restart: on-failure:5
     ports:
-      - "3000:3000"
+      - "3005:3000"
       - "5029:5029"
     depends_on:
       db:
@@ -32,8 +35,68 @@ services:
       redis:
         condition: service_started
     volumes:
-      - 'craig_rec:/app/rec'
-      - './install.config:/app/install.config:ro'
+      - /tmp/craig:/app/rec
+      - /tmp/shared-store/mpx-recordings:/app/bucket
+      - "./install.config:/app/install.config:ro"
+      - "./install.sh:/app/install.sh"
+  pandora-cooking-server:
+    # image: sotrx/pandora-cooking-server:2.4.4
+    image: pandora-cook-local:v2
+    restart: on-failure:5
+    container_name: craig-cooking-server
+    ports:
+      - "3004:8080"
+    volumes:
+      - /tmp/craig:/app/tmp
+      - /tmp/shared-store/mpx-recordings:/app/rec
+
+  speech-service:
+    build:
+      context: ../speech-service
+    image: speech-service-local:latest
+    restart: on-failure:5
+    container_name: speech-service
+    env_file:
+      - path: ../speech-service/.env
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: "4445"
+      LIVE_TRANSCRIPT_DIR: /tmp/speech-service-live
+    ports:
+      - "4445:4445"
+    volumes:
+      - /tmp/speech-service-live:/tmp/speech-service-live
+
+  ai-postprocess-service:
+    build:
+      context: ../ai-postprocess-service
+    image: ai-postprocess-service-local:latest
+    restart: on-failure:5
+    container_name: ai-postprocess-service
+    depends_on:
+      - speech-service
+    env_file:
+      - path: ../ai-postprocess-service/.env
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: "4446"
+      # Reach speech-service over the compose network rather than localhost
+      SPEECH_SERVICE_BASE_URL: http://speech-service:4445
+    ports:
+      - "4446:4446"
+
+  # meetpod:
+  #   image: meetpod-local:v1.2
+  #   container_name: meetpod
+  #   restart: always
+  #   depends_on:
+  #     - craig
+  #   volumes:
+  #     - /mnt/shared-store/mpx-recordings:/mnt/bucket
+  #   ports:
+  #     - "3000:3000"
 
 volumes:
   db_data:

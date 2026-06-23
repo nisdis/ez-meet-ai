@@ -102,36 +102,38 @@ info() {
 }
 
 install_apt_packages() {
-  info "Updating and upgrading apt packages..."
-  sudo apt-get update
-  sudo apt-get -y upgrade
+  # info "Updating and upgrading apt packages..."
+  # sudo apt-get update
+  # sudo apt-get -y upgrade
 
-  info "Installing apt dependencies..."
-  sudo apt-get -y install "${APT_DEPENDENCIES[@]}"
+  # info "Installing apt dependencies..."
+  # sudo apt-get -y install "${APT_DEPENDENCIES[@]}"
 
-  # Add redis repository to apt index and install it
-  # for more info, see: https://redis.io/docs/install/install-redis/install-redis-on-linux/
-  curl -fsSL https://packages.redis.io/gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg
-  echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/redis.list
-  sudo apt-get update || true
-  sudo apt-get -y install redis
+  # # Add redis repository to apt index and install it
+  # # for more info, see: https://redis.io/docs/install/install-redis/install-redis-on-linux/
+  # curl -fsSL https://packages.redis.io/gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg
+  # echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/redis.list
+  # sudo apt-get update || true
+  # sudo apt-get -y install redis
+  echo "Installed"
 }
 
 install_node() {
   # Install and run node (must come before npm install because npm is included with node)
   # we have to source nvm first otherwise in this non-interactive script it will not be available
-  curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
+  # curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
   
-  # There is a version error raised somewhere in "nvm.sh"
-  # because of set -e at the top of this script, we need to add the || true
+  # # There is a version error raised somewhere in "nvm.sh"
+  # # because of set -e at the top of this script, we need to add the || true
   source ~/.nvm/nvm.sh || true
 
-  nvm install $NODE_VERSION
-  nvm use $NODE_VERSION
+  # nvm install $NODE_VERSION
+  # nvm use $NODE_VERSION
 
-  # Install yarn globally to avoid creating package-lock.json file
-  npm install -g yarn
-  npm install -g pm2
+  # # Install yarn globally to avoid creating package-lock.json file
+  # npm install -g yarn
+  # npm install -g pm2
+  echo "Installed"
 }
 
 start_redis() {
@@ -261,6 +263,13 @@ config_env() {
     "DISCORD_BOT_TOKEN"
     "DISCORD_APP_ID"
     "DEVELOPMENT_GUILD_ID"
+    "AI_POSTPROCESS_URL"
+    "DASHBOARD_BASE_URL"
+    "LIVE_STT_ENABLED"
+    "LIVE_STT_URL"
+    "LIVE_STT_SILENCE_MS"
+    "LIVE_STT_MIN_FRAMES"
+    "LIVE_STT_TIMEOUT_MS"
   )
   create_env_file "$craig_dir/.env" "${env_names[@]}"
 
@@ -315,6 +324,13 @@ config_env() {
     "DISCORD_BOT_TOKEN"
     "DISCORD_APP_ID"
     "DEVELOPMENT_GUILD_ID"
+    "AI_POSTPROCESS_URL"
+    "DASHBOARD_BASE_URL"
+    "LIVE_STT_ENABLED"
+    "LIVE_STT_URL"
+    "LIVE_STT_SILENCE_MS"
+    "LIVE_STT_MIN_FRAMES"
+    "LIVE_STT_TIMEOUT_MS"
   )
 
   create_env_file "$craig_dir/apps/bot/.env" "${env_names[@]}"
@@ -397,9 +413,9 @@ start_app(){
   info "Starting Craig..."
 
   cd "$craig_dir/apps/bot" && pm2 start "ecosystem.config.js"
-  cd "$craig_dir/apps/dashboard" && pm2 start "ecosystem.config.js"
-  cd "$craig_dir/apps/download" && pm2 start "ecosystem.config.js"
-  cd "$craig_dir/apps/tasks" && pm2 start "ecosystem.config.js"
+  # cd "$craig_dir/apps/dashboard" && pm2 start "ecosystem.config.js"
+  # cd "$craig_dir/apps/download" && pm2 start "ecosystem.config.js"
+  # cd "$craig_dir/apps/tasks" && pm2 start "ecosystem.config.js"
 
   pm2 save
 
@@ -409,8 +425,8 @@ start_app(){
 config_cook(){
   info "Building cook..."
   mkdir -p "$craig_dir/rec"
-  "$craig_dir/scripts/buildCook.sh"
-  "$craig_dir/scripts/downloadCookBuilds.sh"
+  # "$craig_dir/scripts/buildCook.sh"
+  # "$craig_dir/scripts/downloadCookBuilds.sh"
 }
 
 
@@ -490,11 +506,12 @@ config_cook(){
   else
     info "Skipping config: already completed"
   fi
-
+  start_redis
   start_app
 
   info "Craig installation finished..."
   info "End time: $(date +%H:%M:%S)"
   info "Log output: $craig_dir/install.log"
+  pm2 logs Craig
 
 } 2>&1 | tee "$craig_dir/install.log"
